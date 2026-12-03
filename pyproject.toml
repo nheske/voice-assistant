@@ -1,0 +1,93 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-assistant"
+version = "0.1.0"
+description = "Local + Frontier Wi-Fi Voice Assistant with STT, unified LLM routing, and streaming TTS"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "websockets>=13.0",
+    "openai>=1.55.0",
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0.2",
+    "python-dotenv>=1.0.1",
+    "numpy>=1.26.0,<3.0.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+stt = [
+    "faster-whisper>=1.1.0",
+]
+tts-qwen3 = [
+    "qwen-tts>=0.1.0",
+    "soundfile>=0.12.1",
+    "torch>=2.5.0",
+    "torchaudio>=2.5.0",
+]
+tts-kokoro = [
+    "kokoro-onnx>=0.4.0",
+]
+tts-piper = [
+    "piper-tts>=1.2.0",
+]
+audio = [
+    "sounddevice>=0.5.1",
+]
+all = [
+    "faster-whisper>=1.1.0",
+    "kokoro-onnx>=0.4.0",
+    "sounddevice>=0.5.1",
+]
+all-cloning = [
+    "faster-whisper>=1.1.0",
+    "qwen-tts>=0.1.0",
+    "soundfile>=0.12.1",
+    "torch>=2.5.0",
+    "torchaudio>=2.5.0",
+    "kokoro-onnx>=0.4.0",
+    "sounddevice>=0.5.1",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+]
+
+[project.scripts]
+voice-assistant = "voice_assistant.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voice_assistant"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+]
+torchaudio = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+

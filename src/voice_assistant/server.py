@@ -1,0 +1,338 @@
+"""FastAPI HTTP + WebSocket voice server ("The Brain")."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+
+from voice_assistant.config import AppConfig
+from voice_assistant.router import ModelRouter, RouteInfo
+from voice_assistant.stt import STTEngine, create_stt_engine
+from voice_assistant.tts import TTSEngine, create_tts_engine
+
+logger = logging.getLogger(__name__)
+
+_AUDIO_FRAME_BYTES = 16_384  # ~340 ms at 24 kHz PCM16 mono
+
+
+class ChatRequest(BaseModel):
+    text: str
+
+
+class ActiveModelRequest(BaseModel):
+    model_id: str
+
+
+def create_app(
+    config: AppConfig,
+    *,
+    router: ModelRouter | None = None,
+    stt: STTEngine | None = None,
+    tts: TTSEngine | None = None,
+    preload: bool = False,
+) -> FastAPI:
+    """Construct the FastAPI voice server application."""
+    router_inst = router or ModelRouter(config)
+    stt_inst = stt or create_stt_engine(config.stt)
+    tts_inst = tts or create_tts_engine(config.tts)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if preload:
+            logger.info("Preloading STT and TTS engines...")
+            try:
+                await stt_inst.warmup()
+            except Exception as exc:
+                logger.warning("STT preload skipped: %s", exc)
+            try:
+                await tts_inst.warmup()
+            except Exception as exc:
+                logger.warning("TTS preload skipped: %s", exc)
+        yield
+
+    app = FastAPI(title="Voice Assistant Brain", version="0.1.0", lifespan=lifespan)
+    app.state.config = config
+    app.state.router = router_inst
+    app.state.stt = stt_inst
+    app.state.tts = tts_inst
+
+    @app.get("/health")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "active_model": router_inst.active_model_id,
+            "active_model_label": router_inst.active_model.label,
+            "stt_engine": config.stt.engine,
+            "tts_engine": config.tts.engine,
+        }
+
+    @app.get("/models")
+    async def list_models() -> dict[str, Any]:
+        return {
+            "active_model": router_inst.active_model_id,
+            "models": router_inst.list_models_info(),
+        }
+
+    @app.post("/models/active")
+    async def set_active_model(req: ActiveModelRequest) -> dict[str, Any]:
+        try:
+            model_cfg = router_inst.set_active_model(req.model_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {
+            "active_model": router_inst.active_model_id,
+            "label": model_cfg.label,
+        }
+
+    @app.post("/chat")
+    async def chat(req: ChatRequest) -> dict[str, Any]:
+        route, response = await router_inst.complete_text(req.text)
+        return {
+            "route": asdict(route),
+            "response": response,
+            "active_model": router_inst.active_model_id,
+        }
+
+    @app.post("/chat/reset")
+    async def reset_chat() -> dict[str, str]:
+        router_inst.reset_history()
+        return {"status": "cleared"}
+
+    @app.websocket("/ws/satellite/{satellite_id}")
+    async def satellite_ws(websocket: WebSocket, satellite_id: str) -> None:
+        await websocket.accept()
+        logger.info("Satellite connected: %s", satellite_id)
+
+        await websocket.send_json(
+            {
+                "type": "ready",
+                "satellite_id": satellite_id,
+                "active_model": router_inst.active_model_id,
+                "active_model_label": router_inst.active_model.label,
+                "input_sample_rate": 16000,
+                "tts_engine": config.tts.engine,
+            }
+        )
+
+        audio_buf = bytearray()
+        audio_sample_rate = 16000
+        recording = False
+        ws_send_lock = asyncio.Lock()
+
+        async def send_json_safe(payload: dict[str, Any]) -> None:
+            async with ws_send_lock:
+                await websocket.send_json(payload)
+
+        async def send_bytes_safe(data: bytes) -> None:
+            async with ws_send_lock:
+                await websocket.send_bytes(data)
+
+        async def run_turn(
+            user_text: str,
+            *,
+            stt_ms: float | None = None,
+            want_audio: bool = True,
+        ) -> None:
+            t_turn_start = time.perf_counter()
+            t_first_sentence: float | None = None
+            t_first_audio: float | None = None
+            audio_started = False
+            tts_warned = False
+
+            tts_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+            async def tts_worker() -> None:
+                nonlocal t_first_audio, audio_started, tts_warned
+                while True:
+                    sentence = await tts_queue.get()
+                    if sentence is None:
+                        break
+                    if not want_audio:
+                        continue
+                    try:
+                        pcm = await tts_inst.synthesize_pcm16(sentence)
+                    except Exception as exc:
+                        logger.warning("TTS synthesis failed: %s", exc)
+                        if not tts_warned:
+                            tts_warned = True
+                            await send_json_safe({"type": "tts_warning", "message": str(exc)})
+                        continue
+
+                    if not pcm:
+                        continue
+
+                    if not audio_started:
+                        audio_started = True
+                        t_first_audio = (time.perf_counter() - t_turn_start) * 1000.0
+                        await send_json_safe(
+                            {
+                                "type": "audio_response_start",
+                                "sample_rate": tts_inst.sample_rate,
+                                "channels": 1,
+                                "sample_width": 2,
+                            }
+                        )
+
+                    for offset in range(0, len(pcm), _AUDIO_FRAME_BYTES):
+                        await send_bytes_safe(pcm[offset : offset + _AUDIO_FRAME_BYTES])
+
+            worker_task = asyncio.create_task(tts_worker())
+            final_route: RouteInfo | None = None
+            full_text = ""
+
+            try:
+                async for event in router_inst.stream_response(user_text):
+                    if event.type == "route" and event.route is not None:
+                        final_route = event.route
+                        await send_json_safe({"type": "route", **asdict(event.route)})
+                    elif event.type == "delta":
+                        await send_json_safe({"type": "response_delta", "text": event.text})
+                    elif event.type == "sentence":
+                        if t_first_sentence is None:
+                            t_first_sentence = (time.perf_counter() - t_turn_start) * 1000.0
+                        await tts_queue.put(event.text)
+                    elif event.type == "done":
+                        full_text = event.full_text
+                        if event.route is not None:
+                            final_route = event.route
+
+                await tts_queue.put(None)
+                await worker_task
+            except asyncio.CancelledError:
+                worker_task.cancel()
+                raise
+
+            total_ms = (time.perf_counter() - t_turn_start) * 1000.0
+            timings: dict[str, float] = {"total": round(total_ms, 1)}
+            if stt_ms is not None:
+                timings["stt"] = round(stt_ms, 1)
+            if t_first_sentence is not None:
+                timings["llm_first_sentence"] = round(t_first_sentence, 1)
+            if t_first_audio is not None:
+                timings["tts_first_audio"] = round(t_first_audio, 1)
+
+            model_id = final_route.model_id if final_route else router_inst.active_model_id
+            await send_json_safe(
+                {
+                    "type": "response_end",
+                    "text": full_text,
+                    "model_id": model_id,
+                    "active_model": router_inst.active_model_id,
+                    "timings_ms": timings,
+                }
+            )
+
+        active_turn: asyncio.Task[None] | None = None
+
+        async def cancel_active_turn() -> None:
+            nonlocal active_turn
+            if active_turn is not None and not active_turn.done():
+                active_turn.cancel()
+                try:
+                    await active_turn
+                except asyncio.CancelledError:
+                    pass
+                active_turn = None
+
+        try:
+            while True:
+                msg = await websocket.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+
+                if msg.get("bytes") is not None:
+                    if recording:
+                        audio_buf.extend(msg["bytes"])
+                    continue
+
+                raw_text = msg.get("text")
+                if not raw_text:
+                    continue
+
+                try:
+                    data = json.loads(raw_text)
+                except json.JSONDecodeError:
+                    await send_json_safe({"type": "error", "message": "Invalid JSON message."})
+                    continue
+
+                msg_type = data.get("type")
+
+                if msg_type == "interrupt":
+                    await cancel_active_turn()
+                    await send_json_safe({"type": "interrupted"})
+
+                elif msg_type == "audio_start":
+                    await cancel_active_turn()
+                    audio_buf.clear()
+                    audio_sample_rate = int(data.get("sample_rate", 16000))
+                    recording = True
+
+                elif msg_type == "audio_end":
+                    recording = False
+                    pcm_bytes = bytes(audio_buf)
+                    audio_buf.clear()
+                    want_audio = bool(data.get("want_audio", True))
+
+                    t_stt = time.perf_counter()
+                    try:
+                        transcript = await stt_inst.transcribe_pcm16(
+                            pcm_bytes,
+                            sample_rate=audio_sample_rate,
+                        )
+                    except Exception as exc:
+                        logger.exception("STT failed")
+                        await send_json_safe({"type": "error", "message": f"STT error: {exc}"})
+                        continue
+                    stt_ms = (time.perf_counter() - t_stt) * 1000.0
+
+                    await send_json_safe(
+                        {
+                            "type": "transcript",
+                            "text": transcript,
+                            "stt_ms": round(stt_ms, 1),
+                        }
+                    )
+
+                    if not transcript:
+                        await send_json_safe(
+                            {
+                                "type": "response_end",
+                                "text": "",
+                                "model_id": router_inst.active_model_id,
+                                "active_model": router_inst.active_model_id,
+                                "timings_ms": {"stt": round(stt_ms, 1)},
+                            }
+                        )
+                        continue
+
+                    active_turn = asyncio.create_task(
+                        run_turn(transcript, stt_ms=stt_ms, want_audio=want_audio)
+                    )
+
+                elif msg_type == "text_input":
+                    await cancel_active_turn()
+                    text = str(data.get("text", "")).strip()
+                    want_audio = bool(data.get("want_audio", True))
+                    if text:
+                        active_turn = asyncio.create_task(
+                            run_turn(text, want_audio=want_audio)
+                        )
+
+                elif msg_type == "ping":
+                    await send_json_safe({"type": "pong"})
+
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await cancel_active_turn()
+            logger.info("Satellite disconnected: %s", satellite_id)
+
+    return app

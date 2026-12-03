@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & secrets
+.env
+.env.local
+
+# Downloaded local models & personal voice clone samples
+models/
+voices/
+inputs/
+*.onnx
+*.bin
+*.pt
+*.mp3
+
+# Audio captures / debug recordings
+outputs/
+*.wav
+*.pcm
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

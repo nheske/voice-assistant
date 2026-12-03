@@ -1,0 +1,121 @@
+# Local + Frontier Wi-Fi Voice Assistant Configuration
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+
+stt:
+  # Engines: "faster-whisper" or "none" (for text-only development)
+  engine: "faster-whisper"
+  # Good defaults:
+  # - 8 GB VRAM (RTX 4070 Laptop): "distil-small.en" or "small.en"
+  # - 24 GB VRAM (RTX 3090): "distil-medium.en" or "large-v3-turbo"
+  model_size: "distil-small.en"
+  device: "auto"         # "auto", "cuda", or "cpu"
+  compute_type: "auto"   # "auto" (float16 on CUDA, int8 on CPU), "float16", "int8"
+  language: "en"
+  vad_filter: true
+
+tts:
+  # Engines: "qwen3" (zero-shot voice cloning), "kokoro" (lightweight CPU preset), "piper", or "none"
+  engine: "qwen3"
+
+  # Qwen3-TTS settings (true zero-shot voice cloning from a 5–12s reference clip)
+  # - 8 GB VRAM (RTX 4070 Laptop): "Qwen/Qwen3-TTS-12Hz-0.6B-Base" (~3–4 GB VRAM)
+  # - 24 GB VRAM (RTX 3090):       "Qwen/Qwen3-TTS-12Hz-1.7B-Base" (~6–8 GB VRAM)
+  qwen3_model_id: "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+  qwen3_ref_audio: "voices/hervoice.wav"
+  qwen3_ref_text: ""                  # Optional inline transcript; otherwise loaded from qwen3_ref_text_path
+  qwen3_ref_text_path: "voices/hervoice.txt"
+  qwen3_language: "English"
+  qwen3_device: "auto"                # "auto", "cuda:0", or "cpu"
+  qwen3_dtype: "auto"                 # "auto" (bfloat16/float16 on CUDA, float32 on CPU)
+  qwen3_x_vector_only: false          # false = full ICL mode (highest likeness, uses ref_text)
+
+  # Kokoro fallback settings (used if engine == "kokoro")
+  # Run `uv run python scripts/download_tts.py` to fetch Kokoro ONNX files into ./models/kokoro/
+  kokoro_model_path: "models/kokoro/kokoro-v1.0.onnx"
+  kokoro_voices_path: "models/kokoro/voices-v1.0.bin"
+  kokoro_voice: "af_heart"
+  kokoro_speed: 1.05
+  kokoro_lang: "en-us"
+
+  # Piper settings (used only if engine == "piper")
+  piper_model_path: "models/piper/en_US-lessac-medium.onnx"
+
+conversation:
+  default_model: "qwen-fast"
+  max_history_messages: 20
+  system_prompt: >-
+    You are a helpful, concise voice assistant running in the user's home.
+    Your responses are spoken aloud, so keep answers clear, conversational,
+    and reasonably brief unless the user asks for detail.
+    Avoid markdown formatting, bullet symbols, code fences, or raw URLs.
+
+providers:
+  ollama:
+    base_url: "http://localhost:11434/v1"
+    api_key_env: "OLLAMA_API_KEY"
+    default_api_key: "ollama"
+  openai:
+    base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"
+  gemini:
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+    api_key_env: "GEMINI_API_KEY"
+
+models:
+  qwen-fast:
+    label: "Local Qwen Fast"
+    provider: "ollama"
+    model: "qwen3.5:4b"
+    aliases:
+      - "local"
+      - "qwen"
+      - "qwen fast"
+      - "qwen 3.5"
+      - "qwen 4b"
+      - "fast local"
+      - "local fast"
+    temperature: 0.6
+    # Disable thinking mode for snappy low-latency voice replies
+    extra_body:
+      think: false
+      chat_template_kwargs:
+        enable_thinking: false
+
+  qwen-smart:
+    label: "Local Qwen Smart"
+    provider: "ollama"
+    # On 8 GB VRAM use qwen2.5:14b (Q4) or qwen2.5:7b; on RTX 3090 24 GB upgrade to qwen2.5:32b
+    model: "qwen2.5:14b"
+    aliases:
+      - "qwen smart"
+      - "smart local"
+      - "local smart"
+      - "big qwen"
+      - "qwen 14b"
+      - "qwen 32b"
+    temperature: 0.6
+
+  chatgpt:
+    label: "ChatGPT"
+    provider: "openai"
+    model: "gpt-4o-mini"
+    aliases:
+      - "chatgpt"
+      - "chat gpt"
+      - "gpt"
+      - "openai"
+      - "open ai"
+    temperature: 0.7
+
+  gemini:
+    label: "Gemini"
+    provider: "gemini"
+    model: "gemini-2.5-flash"
+    aliases:
+      - "gemini"
+      - "google"
+      - "google gemini"
+    temperature: 0.7
