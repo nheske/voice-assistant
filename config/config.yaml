@@ -81,11 +81,9 @@ models:
       - "fast local"
       - "local fast"
     temperature: 0.6
-    # Disable thinking mode for snappy low-latency voice replies
+    # Disable thinking mode for snappy low-latency voice replies (Ollama OpenAI endpoint)
     extra_body:
-      think: false
-      chat_template_kwargs:
-        enable_thinking: false
+      reasoning_effort: "none"
 
   qwen-smart:
     label: "Local Qwen Smart"
@@ -101,11 +99,9 @@ models:
       - "qwen 3.5 9b"
       - "smart"
     temperature: 0.6
-    # Disable thinking mode for low-latency voice replies
+    # Disable thinking mode for low-latency voice replies (Ollama OpenAI endpoint)
     extra_body:
-      think: false
-      chat_template_kwargs:
-        enable_thinking: false
+      reasoning_effort: "none"
 
   chatgpt:
     label: "ChatGPT"
