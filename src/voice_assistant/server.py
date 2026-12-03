@@ -8,12 +8,13 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from voice_assistant.config import AppConfig
+from voice_assistant.config import AppConfig, load_config
 from voice_assistant.router import ModelRouter, RouteInfo
 from voice_assistant.stt import STTEngine, create_stt_engine
 from voice_assistant.tts import TTSEngine, create_tts_engine
@@ -34,13 +35,17 @@ class ActiveModelRequest(BaseModel):
 def create_app(
     config: AppConfig,
     *,
+    config_path: str | Path | None = None,
     router: ModelRouter | None = None,
     stt: STTEngine | None = None,
     tts: TTSEngine | None = None,
     preload: bool = False,
 ) -> FastAPI:
     """Construct the FastAPI voice server application."""
-    router_inst = router or ModelRouter(config)
+    reload_loader = (lambda: load_config(config_path)) if config_path is not None else None
+    router_inst = router or ModelRouter(config, reload_loader=reload_loader)
+    if router_inst._reload_loader is None and reload_loader is not None:
+        router_inst._reload_loader = reload_loader
     stt_inst = stt or create_stt_engine(config.stt)
     tts_inst = tts or create_tts_engine(config.tts)
 
@@ -105,6 +110,22 @@ def create_app(
     async def reset_chat() -> dict[str, str]:
         router_inst.reset_history()
         return {"status": "cleared"}
+
+    @app.post("/config/reload")
+    async def reload_config_endpoint() -> dict[str, Any]:
+        if router_inst._reload_loader is None:
+            raise HTTPException(status_code=400, detail="No config path configured for reload.")
+        try:
+            new_cfg = router_inst._reload_loader()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to load config: {exc}") from exc
+        router_inst.reload_config(new_cfg)
+        app.state.config = new_cfg
+        return {
+            "status": "reloaded",
+            "active_model": router_inst.active_model_id,
+            "models": router_inst.list_models_info(),
+        }
 
     @app.websocket("/ws/satellite/{satellite_id}")
     async def satellite_ws(websocket: WebSocket, satellite_id: str) -> None:

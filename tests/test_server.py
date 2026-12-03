@@ -74,6 +74,70 @@ def test_http_endpoints():
     assert res.json()["status"] == "cleared"
 
 
+def test_config_hot_reload_endpoint_and_voice_command(tmp_path):
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(
+        """
+conversation:
+  default_model: "m1"
+providers:
+  ollama:
+    base_url: "http://localhost:11434/v1"
+    default_api_key: "ollama"
+models:
+  m1:
+    label: "Model One"
+    provider: "ollama"
+    model: "qwen3.5:4b"
+    aliases: ["one"]
+""",
+        encoding="utf-8",
+    )
+    from voice_assistant.config import load_config
+
+    app = create_app(
+        load_config(cfg_file),
+        config_path=cfg_file,
+        stt=_MockSTT(""),
+        tts=_MockTTS(),
+    )
+    client = TestClient(app)
+    assert len(client.get("/models").json()["models"]) == 1
+
+    # Add a second model to YAML and hot-reload without restarting
+    cfg_file.write_text(
+        """
+conversation:
+  default_model: "m1"
+providers:
+  ollama:
+    base_url: "http://localhost:11434/v1"
+    default_api_key: "ollama"
+models:
+  m1:
+    label: "Model One"
+    provider: "ollama"
+    model: "qwen3.5:4b"
+    aliases: ["one"]
+  m2:
+    label: "Model Two"
+    provider: "ollama"
+    model: "qwen3.5:9b"
+    aliases: ["two"]
+""",
+        encoding="utf-8",
+    )
+    res = client.post("/config/reload")
+    assert res.status_code == 200
+    assert res.json()["status"] == "reloaded"
+    assert {m["id"] for m in res.json()["models"]} == {"m1", "m2"}
+
+    # Voice command "reload config" also works via /chat
+    res2 = client.post("/chat", json={"text": "Reload config"})
+    assert res2.status_code == 200
+    assert "reloaded with 2 models" in res2.json()["response"].lower()
+
+
 def test_websocket_voice_turn_streams_audio_and_text():
     app, _calls = _build_test_app("Ask ChatGPT tell me a joke")
     client = TestClient(app)

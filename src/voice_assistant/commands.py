@@ -8,7 +8,7 @@ from typing import Literal
 
 from voice_assistant.config import ModelConfig
 
-CommandKind = Literal["prompt", "switch", "one_shot", "status", "list_models", "reset"]
+CommandKind = Literal["prompt", "switch", "one_shot", "status", "list_models", "reset", "reload"]
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,10 @@ _RESET_PATTERNS = [
         r"^(?:start\s+over|forget\s+(?:everything|that|our\s+conversation))$",
         re.IGNORECASE,
     ),
+]
+
+_RELOAD_PATTERNS = [
+    re.compile(r"^reload\s+(?:the\s+)?(?:config|configuration|models|settings)$", re.IGNORECASE),
 ]
 
 
@@ -127,6 +131,10 @@ def parse_command(raw_text: str, models: dict[str, ModelConfig]) -> ParsedComman
     for pattern in _RESET_PATTERNS:
         if pattern.match(bare_for_util):
             return ParsedCommand(kind="reset")
+
+    for pattern in _RELOAD_PATTERNS:
+        if pattern.match(bare_for_util):
+            return ParsedCommand(kind="reload")
 
     alias_table = _build_alias_table(models)
 

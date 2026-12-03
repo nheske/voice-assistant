@@ -74,6 +74,7 @@ class ModelRouter:
         self,
         config: AppConfig,
         client_factory: ClientFactory | None = None,
+        reload_loader: Callable[[], AppConfig] | None = None,
     ) -> None:
         self.config = config
         self.active_model_id: str = config.conversation.default_model
@@ -81,7 +82,17 @@ class ModelRouter:
             max_messages=config.conversation.max_history_messages
         )
         self._client_factory = client_factory or _default_client_factory
+        self._reload_loader = reload_loader
         self._clients: dict[str, Any] = {}
+
+    def reload_config(self, new_config: AppConfig) -> list[str]:
+        """Hot-reload providers, models, aliases, and conversation settings without restart."""
+        self.config = new_config
+        self._clients.clear()
+        self.history.max_messages = new_config.conversation.max_history_messages
+        if self.active_model_id not in new_config.models:
+            self.active_model_id = new_config.conversation.default_model
+        return list(new_config.models.keys())
 
     @property
     def active_model(self) -> ModelConfig:
@@ -164,6 +175,32 @@ class ModelRouter:
             msg = "Conversation history cleared."
             route = RouteInfo(
                 command="reset",
+                model_id=self.active_model_id,
+                model_label=self.active_model.label,
+                active_model_id=self.active_model_id,
+            )
+            yield RouterEvent(type="route", route=route)
+            yield RouterEvent(type="delta", text=msg)
+            yield RouterEvent(type="sentence", text=msg)
+            yield RouterEvent(type="done", route=route, full_text=msg)
+            return
+
+        if cmd.kind == "reload":
+            if self._reload_loader is None:
+                msg = "Live config reload is not configured on this server."
+            else:
+                try:
+                    new_cfg = self._reload_loader()
+                    model_ids = self.reload_config(new_cfg)
+                    msg = (
+                        f"Configuration reloaded with {len(model_ids)} models. "
+                        f"Active model is {self.active_model.label}."
+                    )
+                except Exception as exc:
+                    logger.warning("Config reload failed: %s", exc)
+                    msg = f"Failed to reload configuration: {exc}"
+            route = RouteInfo(
+                command="reload",
                 model_id=self.active_model_id,
                 model_label=self.active_model.label,
                 active_model_id=self.active_model_id,

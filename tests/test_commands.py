@@ -91,3 +91,5 @@ def test_utility_commands():
     assert parse_command("List available models", models).kind == "list_models"
     assert parse_command("Clear history.", models).kind == "reset"
     assert parse_command("Start over", models).kind == "reset"
+    assert parse_command("Reload config", models).kind == "reload"
+    assert parse_command("Hey, reload models.", models).kind == "reload"

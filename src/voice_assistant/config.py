@@ -108,7 +108,7 @@ class AppConfig(BaseModel):
 
 def load_config(config_path: str | Path | None = None) -> AppConfig:
     """Load configuration from YAML and apply environment overrides."""
-    load_dotenv()
+    load_dotenv(override=True)
 
     resolved_path = Path(
         config_path

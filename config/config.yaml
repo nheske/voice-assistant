@@ -90,16 +90,22 @@ models:
   qwen-smart:
     label: "Local Qwen Smart"
     provider: "ollama"
-    # On 8 GB VRAM use qwen2.5:14b (Q4) or qwen2.5:7b; on RTX 3090 24 GB upgrade to qwen2.5:32b
-    model: "qwen2.5:14b"
+    # On 8 GB VRAM uses qwen3.5:9b (partial RAM offload); on RTX 3090 24 GB upgrade to qwen3.5:27b
+    model: "qwen3.5:9b"
     aliases:
       - "qwen smart"
       - "smart local"
       - "local smart"
       - "big qwen"
-      - "qwen 14b"
-      - "qwen 32b"
+      - "qwen 9b"
+      - "qwen 3.5 9b"
+      - "smart"
     temperature: 0.6
+    # Disable thinking mode for low-latency voice replies
+    extra_body:
+      think: false
+      chat_template_kwargs:
+        enable_thinking: false
 
   chatgpt:
     label: "ChatGPT"

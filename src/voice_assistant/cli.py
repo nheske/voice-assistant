@@ -83,10 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.command == "server":
-        cfg = load_config(args.config)
+        cfg_path = args.config or "config/config.yaml"
+        cfg = load_config(cfg_path)
         host = args.host or cfg.server.host
         port = args.port or cfg.server.port
-        app = create_app(cfg, preload=args.preload)
+        app = create_app(cfg, config_path=cfg_path, preload=args.preload)
         uvicorn.run(app, host=host, port=port, log_level=args.log_level.lower())
         return 0
 
