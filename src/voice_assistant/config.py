@@ -36,6 +36,9 @@ class TTSConfig(BaseModel):
     qwen3_device: str = "auto"  # "auto" | "cuda:0" | "cpu"
     qwen3_dtype: str = "auto"  # "auto" | "bfloat16" | "float16" | "float32"
     qwen3_x_vector_only: bool = False
+    qwen3_use_cuda_graphs: bool = True
+    qwen3_chunk_size: int = 8  # Codec steps per streamed chunk (~8/12s = 0.67s)
+    qwen3_max_seq_len: int = 1024
     # Kokoro settings (lightweight CPU/ONNX preset-voice fallback)
     kokoro_model_path: str = "models/kokoro/kokoro-v1.0.onnx"
     kokoro_voices_path: str = "models/kokoro/voices-v1.0.bin"

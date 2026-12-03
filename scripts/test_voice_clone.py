@@ -1,36 +1,62 @@
-"""Quick smoke test for Qwen3-TTS voice cloning using config/config.yaml."""
+"""Quick smoke test & latency benchmark for Qwen3-TTS voice cloning using config/config.yaml."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import sys
 import time
 import wave
 from pathlib import Path
 
 from voice_assistant.config import load_config
-from voice_assistant.tts import create_tts_engine
+from voice_assistant.tts import Qwen3TTS, _float32_to_pcm16
 
 
-async def _run(text: str, out_path: Path, play: bool) -> int:
+def _run_sync(text: str, out_path: Path, play: bool) -> int:
     cfg = load_config()
-    tts = create_tts_engine(cfg.tts)
+    if cfg.tts.engine.lower() != "qwen3":
+        print(f"Expected tts.engine='qwen3' in config.yaml, got '{cfg.tts.engine}'.")
+        return 1
+
+    tts = Qwen3TTS(cfg.tts)
 
     t0 = time.perf_counter()
-    await tts.warmup()
+    model, voice_prompt, using_faster = tts._load_sync()
     load_s = time.perf_counter() - t0
-    print(f"Loaded {cfg.tts.engine} ({cfg.tts.qwen3_model_id}) in {load_s:.2f}s")
+    backend = "faster-qwen3-tts (CUDA graphs)" if using_faster else "standard qwen-tts"
+    print(f"Loaded {backend} [{cfg.tts.qwen3_model_id}] in {load_s:.2f}s")
 
     t1 = time.perf_counter()
-    pcm = await tts.synthesize_pcm16(text)
-    synth_s = time.perf_counter() - t1
+    ttfa_s: float | None = None
+    pcm_chunks: list[bytes] = []
+    sr_out = 24000
 
-    duration_s = len(pcm) / (2 * tts.sample_rate) if pcm else 0.0
+    if using_faster and hasattr(model, "generate_voice_clone_streaming"):
+        kw = tts._faster_kwargs(text, voice_prompt)
+        kw["chunk_size"] = cfg.tts.qwen3_chunk_size
+        for audio_chunk, sr, _timing in model.generate_voice_clone_streaming(**kw):
+            pcm = _float32_to_pcm16(audio_chunk)
+            if not pcm:
+                continue
+            if ttfa_s is None:
+                ttfa_s = time.perf_counter() - t1
+            pcm_chunks.append(pcm)
+            sr_out = int(sr)
+    else:
+        pcm, sr_out = tts._synth_sync(model, voice_prompt, using_faster, text)
+        ttfa_s = time.perf_counter() - t1
+        if pcm:
+            pcm_chunks.append(pcm)
+
+    synth_s = time.perf_counter() - t1
+    pcm_all = b"".join(pcm_chunks)
+    duration_s = len(pcm_all) / (2 * sr_out) if pcm_all else 0.0
     rtf = synth_s / duration_s if duration_s > 0 else 0.0
+
+    ttfa_ms = (ttfa_s * 1000.0) if ttfa_s is not None else 0.0
     print(
         f"Synthesized {duration_s:.2f}s of audio in {synth_s:.2f}s "
-        f"(RTF={rtf:.2f}x, sample_rate={tts.sample_rate} Hz)"
+        f"({len(pcm_chunks)} chunks) | TTFA={ttfa_ms:.0f}ms | RTF={rtf:.2f}x | sr={sr_out} Hz"
     )
 
     try:
@@ -46,39 +72,36 @@ async def _run(text: str, out_path: Path, play: bool) -> int:
     with wave.open(str(out_path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(tts.sample_rate)
-        wf.writeframes(pcm)
+        wf.setframerate(sr_out)
+        wf.writeframes(pcm_all)
     print(f"Saved cloned sample: {out_path.resolve()}")
 
-    if play and pcm:
+    if play and pcm_all:
         import numpy as np
         import sounddevice as sd
 
-        samples = np.frombuffer(pcm, dtype=np.int16)
-        sd.play(samples, samplerate=tts.sample_rate)
+        samples = np.frombuffer(pcm_all, dtype=np.int16)
+        sd.play(samples, samplerate=sr_out)
         sd.wait()
 
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Test Qwen3-TTS voice cloning end-to-end.")
+    parser = argparse.ArgumentParser(description="Benchmark Qwen3-TTS voice cloning end-to-end.")
     parser.add_argument(
         "--text",
-        default=(
-            "Hello! Your local voice assistant is online and speaking in your cloned voice. "
-            "Just say switch to Gemini or ask ChatGPT whenever you want a frontier model."
-        ),
+        default="The weather looks clear and mild across the city today.",
         help="Sentence to synthesize",
     )
     parser.add_argument(
         "--out",
-        default="outputs/test_clone.wav",
-        help="Output WAV path (default: outputs/test_clone.wav)",
+        default="outputs/test_clone_fast.wav",
+        help="Output WAV path (default: outputs/test_clone_fast.wav)",
     )
     parser.add_argument("--play", action="store_true", help="Play the generated audio immediately")
     args = parser.parse_args(argv)
-    return asyncio.run(_run(args.text, Path(args.out), args.play))
+    return _run_sync(args.text, Path(args.out), args.play)
 
 
 if __name__ == "__main__":

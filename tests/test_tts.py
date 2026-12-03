@@ -60,3 +60,25 @@ async def test_qwen3_tts_uses_cached_voice_prompt(tmp_path):
         }
     ]
     assert engine._resolve_ref_text() == "Hello world sample."
+
+
+@pytest.mark.asyncio
+async def test_qwen3_tts_streaming_yields_multiple_chunks():
+    cfg = TTSConfig(engine="qwen3", qwen3_language="English", qwen3_chunk_size=8)
+    engine = Qwen3TTS(cfg)
+
+    class _FakeFasterModel:
+        def generate_voice_clone_streaming(self, **kwargs: Any):
+            assert kwargs["chunk_size"] == 8
+            yield np.array([0.1, -0.1], dtype=np.float32), 24000, {}
+            yield np.array([0.2, -0.2, 0.3], dtype=np.float32), 24000, {}
+
+    engine._model = _FakeFasterModel()
+    engine._voice_prompt = {"speaker": "cached"}
+    engine._using_faster = True
+
+    chunks = [c async for c in engine.synthesize_pcm16_stream("Hello streaming world.")]
+    assert len(chunks) == 2
+    assert len(chunks[0]) == 4
+    assert len(chunks[1]) == 6
+    assert engine.sample_rate == 24000

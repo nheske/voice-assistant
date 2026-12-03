@@ -158,31 +158,28 @@ def create_app(
                     if not want_audio:
                         continue
                     try:
-                        pcm = await tts_inst.synthesize_pcm16(sentence)
+                        async for pcm in tts_inst.synthesize_pcm16_stream(sentence):
+                            if not pcm:
+                                continue
+                            if not audio_started:
+                                audio_started = True
+                                t_first_audio = (time.perf_counter() - t_turn_start) * 1000.0
+                                await send_json_safe(
+                                    {
+                                        "type": "audio_response_start",
+                                        "sample_rate": tts_inst.sample_rate,
+                                        "channels": 1,
+                                        "sample_width": 2,
+                                    }
+                                )
+                            for offset in range(0, len(pcm), _AUDIO_FRAME_BYTES):
+                                await send_bytes_safe(pcm[offset : offset + _AUDIO_FRAME_BYTES])
                     except Exception as exc:
                         logger.warning("TTS synthesis failed: %s", exc)
                         if not tts_warned:
                             tts_warned = True
                             await send_json_safe({"type": "tts_warning", "message": str(exc)})
                         continue
-
-                    if not pcm:
-                        continue
-
-                    if not audio_started:
-                        audio_started = True
-                        t_first_audio = (time.perf_counter() - t_turn_start) * 1000.0
-                        await send_json_safe(
-                            {
-                                "type": "audio_response_start",
-                                "sample_rate": tts_inst.sample_rate,
-                                "channels": 1,
-                                "sample_width": 2,
-                            }
-                        )
-
-                    for offset in range(0, len(pcm), _AUDIO_FRAME_BYTES):
-                        await send_bytes_safe(pcm[offset : offset + _AUDIO_FRAME_BYTES])
 
             worker_task = asyncio.create_task(tts_worker())
             final_route: RouteInfo | None = None

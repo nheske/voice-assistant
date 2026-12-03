@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,8 @@ logger = logging.getLogger(__name__)
 def _float32_to_pcm16(samples: Any) -> bytes:
     """Convert float audio array in [-1.0, 1.0] to 16-bit signed LE PCM bytes."""
     arr = np.asarray(samples, dtype=np.float32).squeeze()
+    if arr.size == 0:
+        return b""
     clipped = np.clip(arr, -1.0, 1.0)
     return (clipped * 32767.0).astype(np.int16).tobytes()
 
@@ -28,6 +32,12 @@ class TTSEngine(ABC):
     @abstractmethod
     async def synthesize_pcm16(self, text: str) -> bytes:
         """Synthesize a single sentence into raw 16-bit signed LE mono PCM bytes."""
+
+    async def synthesize_pcm16_stream(self, text: str) -> AsyncIterator[bytes]:
+        """Yield raw PCM16 chunks incrementally (subclasses may override for true streaming)."""
+        pcm = await self.synthesize_pcm16(text)
+        if pcm:
+            yield pcm
 
     async def warmup(self) -> None:  # noqa: B027
         """Optional preload hook."""
@@ -40,8 +50,29 @@ class NullTTS(TTSEngine):
         return b""
 
 
+def _patch_transformers_static_layer() -> None:
+    """Allow StaticLayer.lazy_initialization to accept optional extra value_states arg."""
+    try:
+        import inspect
+
+        from transformers.cache_utils import StaticLayer
+    except ImportError:
+        return
+
+    orig = StaticLayer.lazy_initialization
+    if getattr(orig, "_va_patched", False):
+        return
+    if len(inspect.signature(orig).parameters) == 2:
+
+        def _compat_lazy_init(self: Any, key_states: Any, *_extra: Any) -> Any:
+            return orig(self, key_states)
+
+        _compat_lazy_init._va_patched = True  # type: ignore[attr-defined]
+        StaticLayer.lazy_initialization = _compat_lazy_init  # type: ignore[method-assign]
+
+
 class Qwen3TTS(TTSEngine):
-    """Zero-shot voice cloning TTS powered by Qwen3-TTS (0.6B or 1.7B Base)."""
+    """Zero-shot voice cloning TTS powered by Qwen3-TTS (CUDA-graph accelerated when available)."""
 
     sample_rate: int = 24000
 
@@ -49,6 +80,9 @@ class Qwen3TTS(TTSEngine):
         self.config = config
         self._model: Any = None
         self._voice_prompt: Any = None
+        self._using_faster: bool = False
+        self._ref_audio_str: str = ""
+        self._ref_text_str: str = ""
         self._lock = asyncio.Lock()
 
     def _resolve_ref_text(self) -> str:
@@ -59,14 +93,23 @@ class Qwen3TTS(TTSEngine):
             return txt_path.read_text(encoding="utf-8").strip()
         return ""
 
-    def _load_sync(self) -> tuple[Any, Any]:
+    def _resolve_model_source(self) -> tuple[str, bool]:
+        model_source = self.config.qwen3_model_id
+        if Path(model_source).exists():
+            return model_source, True
+        try:
+            from huggingface_hub import snapshot_download
+
+            return snapshot_download(model_source, local_files_only=True), True
+        except Exception:
+            return model_source, False
+
+    def _load_sync(self) -> tuple[Any, Any, bool]:
         try:
             import torch
-            from qwen_tts import Qwen3TTSModel
         except ImportError as exc:
             raise RuntimeError(
-                "qwen-tts is not installed. Run `uv sync --extra tts-qwen3` "
-                "(see README for CUDA PyTorch setup)."
+                "PyTorch is not installed. Run `uv sync --extra all-cloning`."
             ) from exc
 
         ref_audio = Path(self.config.qwen3_ref_audio)
@@ -83,6 +126,9 @@ class Qwen3TTS(TTSEngine):
                 f"config.yaml, save it to '{self.config.qwen3_ref_text_path}', or set "
                 "tts.qwen3_x_vector_only: true."
             )
+
+        self._ref_audio_str = str(ref_audio)
+        self._ref_text_str = ref_text
 
         device = self.config.qwen3_device
         if device == "auto":
@@ -101,31 +147,64 @@ class Qwen3TTS(TTSEngine):
             torch.backends.cuda.matmul.allow_tf32 = True
             torch.set_float32_matmul_precision("high")
 
+        model_source, is_local = self._resolve_model_source()
+
+        # Prefer faster-qwen3-tts (CUDA graphs + chunk-by-chunk streaming) on CUDA GPUs
+        if device.startswith("cuda") and self.config.qwen3_use_cuda_graphs:
+            try:
+                from faster_qwen3_tts import FasterQwen3TTS
+
+                logger.info(
+                    "Loading FasterQwen3TTS (CUDA graphs) '%s' on %s (%s)...",
+                    self.config.qwen3_model_id,
+                    device,
+                    dtype,
+                )
+                model = FasterQwen3TTS.from_pretrained(
+                    model_source,
+                    device=device,
+                    dtype=dtype,
+                    attn_implementation="sdpa",
+                    max_seq_len=self.config.qwen3_max_seq_len,
+                    local_files_only=is_local,
+                )
+                logger.info("Precomputing voice clone prompt from %s...", ref_audio)
+                voice_prompt = None
+                if hasattr(model, "model") and hasattr(model.model, "create_voice_clone_prompt"):
+                    voice_prompt = model.model.create_voice_clone_prompt(
+                        ref_audio=str(ref_audio),
+                        ref_text=ref_text or None,
+                        x_vector_only_mode=self.config.qwen3_x_vector_only,
+                    )
+                logger.info("Capturing Qwen3-TTS CUDA graphs (one-time warmup)...")
+                _patch_transformers_static_layer()
+                model.warmup()
+                return model, voice_prompt, True
+            except ImportError:
+                logger.info(
+                    "faster-qwen3-tts not installed; falling back to standard qwen-tts."
+                )
+
+        try:
+            from qwen_tts import Qwen3TTSModel
+        except ImportError as exc:
+            raise RuntimeError(
+                "qwen-tts is not installed. Run `uv sync --extra tts-qwen3`."
+            ) from exc
+
         logger.info(
-            "Loading Qwen3-TTS model '%s' on %s (%s)...",
+            "Loading standard Qwen3TTSModel '%s' on %s (%s)...",
             self.config.qwen3_model_id,
             device,
             dtype,
         )
-        model_source = self.config.qwen3_model_id
-        if not Path(model_source).exists():
-            try:
-                from huggingface_hub import snapshot_download
-
-                model_source = snapshot_download(model_source, local_files_only=True)
-            except Exception:
-                model_source = self.config.qwen3_model_id
-
         load_kwargs: dict[str, Any] = {
             "device_map": device,
             "dtype": dtype,
         }
         if device.startswith("cuda"):
             load_kwargs["attn_implementation"] = "sdpa"
-        model = Qwen3TTSModel.from_pretrained(
-            model_source,
-            **load_kwargs,
-        )
+        model = Qwen3TTSModel.from_pretrained(model_source, **load_kwargs)
 
         logger.info("Extracting reusable voice clone prompt from %s...", ref_audio)
         voice_prompt = model.create_voice_clone_prompt(
@@ -133,35 +212,60 @@ class Qwen3TTS(TTSEngine):
             ref_text=ref_text or None,
             x_vector_only_mode=self.config.qwen3_x_vector_only,
         )
-        return model, voice_prompt
+        return model, voice_prompt, False
 
-    async def _ensure_loaded(self) -> tuple[Any, Any]:
-        if self._model is not None and self._voice_prompt is not None:
-            return self._model, self._voice_prompt
+    async def _ensure_loaded(self) -> tuple[Any, Any, bool]:
+        if self._model is not None:
+            return self._model, self._voice_prompt, self._using_faster
         async with self._lock:
-            if self._model is None or self._voice_prompt is None:
-                self._model, self._voice_prompt = await asyncio.to_thread(self._load_sync)
-        return self._model, self._voice_prompt
+            if self._model is None:
+                self._model, self._voice_prompt, self._using_faster = await asyncio.to_thread(
+                    self._load_sync
+                )
+        return self._model, self._voice_prompt, self._using_faster
 
     async def warmup(self) -> None:
         await self._ensure_loaded()
 
-    def _synth_sync(self, model: Any, voice_prompt: Any, text: str) -> tuple[bytes, int]:
+    def _faster_kwargs(self, text: str, voice_prompt: Any) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "text": text,
+            "language": self.config.qwen3_language,
+            "xvec_only": self.config.qwen3_x_vector_only,
+            "non_streaming_mode": True,
+        }
+        if voice_prompt is not None:
+            kwargs["voice_clone_prompt"] = voice_prompt
+        else:
+            kwargs["ref_audio"] = self._ref_audio_str
+            kwargs["ref_text"] = self._ref_text_str
+        return kwargs
+
+    def _synth_sync(
+        self,
+        model: Any,
+        voice_prompt: Any,
+        using_faster: bool,
+        text: str,
+    ) -> tuple[bytes, int]:
         try:
             import torch
 
-            ctx = torch.inference_mode()
+            ctx: Any = torch.inference_mode()
         except ImportError:
             from contextlib import nullcontext
 
             ctx = nullcontext()
 
         with ctx:
-            wavs, sr = model.generate_voice_clone(
-                text=text,
-                language=self.config.qwen3_language,
-                voice_clone_prompt=voice_prompt,
-            )
+            if using_faster:
+                wavs, sr = model.generate_voice_clone(**self._faster_kwargs(text, voice_prompt))
+            else:
+                wavs, sr = model.generate_voice_clone(
+                    text=text,
+                    language=self.config.qwen3_language,
+                    voice_clone_prompt=voice_prompt,
+                )
         if not wavs:
             return b"", int(sr)
         return _float32_to_pcm16(wavs[0]), int(sr)
@@ -170,10 +274,62 @@ class Qwen3TTS(TTSEngine):
         cleaned = text.strip()
         if not cleaned:
             return b""
-        model, voice_prompt = await self._ensure_loaded()
-        pcm_bytes, sr = await asyncio.to_thread(self._synth_sync, model, voice_prompt, cleaned)
+        model, voice_prompt, using_faster = await self._ensure_loaded()
+        pcm_bytes, sr = await asyncio.to_thread(
+            self._synth_sync, model, voice_prompt, using_faster, cleaned
+        )
         self.sample_rate = sr
         return pcm_bytes
+
+    async def synthesize_pcm16_stream(self, text: str) -> AsyncIterator[bytes]:
+        """Stream PCM16 audio chunks as CUDA-graph decoding produces them."""
+        cleaned = text.strip()
+        if not cleaned:
+            return
+
+        model, voice_prompt, using_faster = await self._ensure_loaded()
+        if not using_faster or not hasattr(model, "generate_voice_clone_streaming"):
+            pcm = await self.synthesize_pcm16(cleaned)
+            if pcm:
+                yield pcm
+            return
+
+        loop = asyncio.get_running_loop()
+        chunk_q: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        stop_event = threading.Event()
+
+        def _producer() -> None:
+            try:
+                kwargs = self._faster_kwargs(cleaned, voice_prompt)
+                kwargs["chunk_size"] = self.config.qwen3_chunk_size
+                for audio_chunk, sr, _timing in model.generate_voice_clone_streaming(**kwargs):
+                    if stop_event.is_set():
+                        break
+                    pcm = _float32_to_pcm16(audio_chunk)
+                    if pcm:
+                        loop.call_soon_threadsafe(chunk_q.put_nowait, ("chunk", (pcm, int(sr))))
+            except Exception as exc:
+                loop.call_soon_threadsafe(chunk_q.put_nowait, ("error", exc))
+            finally:
+                loop.call_soon_threadsafe(chunk_q.put_nowait, ("done", None))
+
+        thread = threading.Thread(target=_producer, daemon=True)
+        thread.start()
+
+        try:
+            while True:
+                kind, payload = await chunk_q.get()
+                if kind == "chunk":
+                    pcm, sr = payload
+                    self.sample_rate = sr
+                    yield pcm
+                elif kind == "error":
+                    raise payload
+                elif kind == "done":
+                    break
+        finally:
+            stop_event.set()
+            await asyncio.to_thread(thread.join, 5.0)
 
 
 class KokoroTTS(TTSEngine):

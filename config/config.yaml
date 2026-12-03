@@ -31,6 +31,9 @@ tts:
   qwen3_device: "auto"                # "auto", "cuda:0", or "cpu"
   qwen3_dtype: "auto"                 # "auto" (bfloat16/float16 on CUDA, float32 on CPU)
   qwen3_x_vector_only: false          # false = full ICL mode (highest likeness, uses ref_text)
+  qwen3_use_cuda_graphs: true         # Use faster-qwen3-tts CUDA graphs + chunk streaming on GPU
+  qwen3_chunk_size: 8                 # Codec frames per streamed audio chunk (~0.67s, lower = faster TTFA)
+  qwen3_max_seq_len: 1024             # KV cache length (~85s max audio per sentence, saves VRAM)
 
   # Kokoro fallback settings (used if engine == "kokoro")
   # Run `uv run python scripts/download_tts.py` to fetch Kokoro ONNX files into ./models/kokoro/

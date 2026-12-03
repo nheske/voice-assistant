@@ -25,6 +25,7 @@ stt = [
     "faster-whisper>=1.1.0",
 ]
 tts-qwen3 = [
+    "faster-qwen3-tts>=0.1.0",
     "qwen-tts>=0.1.0",
     "soundfile>=0.12.1",
     "torch>=2.5.0",
@@ -46,6 +47,7 @@ all = [
 ]
 all-cloning = [
     "faster-whisper>=1.1.0",
+    "faster-qwen3-tts>=0.1.0",
     "qwen-tts>=0.1.0",
     "soundfile>=0.12.1",
     "torch>=2.5.0",

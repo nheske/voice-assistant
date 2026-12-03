@@ -625,6 +625,25 @@ wheels = [
 ]
 
 [[package]]
+name = "faster-qwen3-tts"
+version = "0.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "huggingface-hub" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "qwen-tts" },
+    { name = "soundfile" },
+    { name = "torch", version = "2.14.1+cu126", source = { registry = "https://download.pytorch.org/whl/cu126" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or sys_platform == 'win32'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'x86_64' and sys_platform == 'linux') or (sys_platform != 'linux' and sys_platform != 'win32')" },
+    { name = "transformers" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/27/ea/03a22ef4befde982111b509e89b371b2b3066b658f0e43eb5b6de553ea0d/faster_qwen3_tts-0.3.2.tar.gz", hash = "sha256:8fb853b2b896e14858f342245780814c522d3ae06babc717ac926399ad8c3e6f", size = 93311, upload-time = "2026-07-17T11:53:32.064Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ea/c7/49525c63af1644d6706d415c61558c8013c675fbd5ef50bc5e4b7c2641dc/faster_qwen3_tts-0.3.2-py3-none-any.whl", hash = "sha256:b17b2839d56cb178f5c382d85214ae62852b5728830bfeda066e6a15c832a364", size = 42924, upload-time = "2026-07-17T11:53:30.583Z" },
+]
+
+[[package]]
 name = "faster-whisper"
 version = "1.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3030,6 +3049,7 @@ all = [
     { name = "sounddevice" },
 ]
 all-cloning = [
+    { name = "faster-qwen3-tts" },
     { name = "faster-whisper" },
     { name = "kokoro-onnx" },
     { name = "qwen-tts" },
@@ -3058,6 +3078,7 @@ tts-piper = [
     { name = "piper-tts" },
 ]
 tts-qwen3 = [
+    { name = "faster-qwen3-tts" },
     { name = "qwen-tts" },
     { name = "soundfile" },
     { name = "torch", version = "2.14.1+cu126", source = { registry = "https://download.pytorch.org/whl/cu126" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or sys_platform == 'win32'" },
@@ -3069,6 +3090,8 @@ tts-qwen3 = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "faster-qwen3-tts", marker = "extra == 'all-cloning'", specifier = ">=0.1.0" },
+    { name = "faster-qwen3-tts", marker = "extra == 'tts-qwen3'", specifier = ">=0.1.0" },
     { name = "faster-whisper", marker = "extra == 'all'", specifier = ">=1.1.0" },
     { name = "faster-whisper", marker = "extra == 'all-cloning'", specifier = ">=1.1.0" },
     { name = "faster-whisper", marker = "extra == 'stt'", specifier = ">=1.1.0" },
