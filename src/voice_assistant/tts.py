@@ -168,18 +168,11 @@ class Qwen3TTS(TTSEngine):
                     max_seq_len=self.config.qwen3_max_seq_len,
                     local_files_only=is_local,
                 )
-                logger.info("Precomputing voice clone prompt from %s...", ref_audio)
-                voice_prompt = None
-                if hasattr(model, "model") and hasattr(model.model, "create_voice_clone_prompt"):
-                    voice_prompt = model.model.create_voice_clone_prompt(
-                        ref_audio=str(ref_audio),
-                        ref_text=ref_text or None,
-                        x_vector_only_mode=self.config.qwen3_x_vector_only,
-                    )
                 logger.info("Capturing Qwen3-TTS CUDA graphs (one-time warmup)...")
                 _patch_transformers_static_layer()
                 model.warmup()
-                return model, voice_prompt, True
+                # Let FasterQwen3TTS manage its own cached prompt with append_silence=True
+                return model, None, True
             except ImportError:
                 logger.info(
                     "faster-qwen3-tts not installed; falling back to standard qwen-tts."
@@ -232,7 +225,11 @@ class Qwen3TTS(TTSEngine):
             "text": text,
             "language": self.config.qwen3_language,
             "xvec_only": self.config.qwen3_x_vector_only,
-            "non_streaming_mode": True,
+            "non_streaming_mode": self.config.qwen3_non_streaming_mode,
+            "append_silence": True,
+            "temperature": self.config.qwen3_temperature,
+            "top_p": self.config.qwen3_top_p,
+            "top_k": self.config.qwen3_top_k,
         }
         if voice_prompt is not None:
             kwargs["voice_clone_prompt"] = voice_prompt
