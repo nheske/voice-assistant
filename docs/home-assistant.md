@@ -62,18 +62,17 @@ Home Assistant OS (VirtualBox VM — Bridged Adapter)
 
 ---
 
-## Step 3: Connect Our Unified ModelRouter as Home Assistant's Conversation Agent
+## Step 3: Connect Our Unified ModelRouter as Home Assistant's Conversation Agent (Zero HACS!)
 
-Our server exposes standard OpenAI-compatible endpoints at `http://<PC_LAN_IP>:8000/v1`:
-- `GET /v1/models` -> advertises `voice-assistant-router` (plus `qwen-fast`, `qwen-smart`, `chatgpt`, `gemini`)
-- `POST /v1/chat/completions` -> supports both streaming SSE (`stream: true`) and standard JSON (`stream: false`), automatically handling persistent switching (*"Switch to smart"*, *"Switch to Gemini"*), one-shot queries (*"Ask ChatGPT..."*), `"Quinn" -> "Qwen"` homophones, and shared conversation history!
+Our server implements Home Assistant's **built-in Ollama API** (`/api/tags`, `/api/show`, `/api/chat`) on port `8000` (as well as OpenAI `/v1/chat/completions`), so you don't need HACS or any custom component:
 
-In Home Assistant:
-1. Install an OpenAI-compatible conversation integration via **HACS** (recommended: **Extended OpenAI Conversation** or **OpenAI Compatible Conversation** — or any HA integration that lets you set a custom **Base URL**).
-2. Configure it with:
-   - **Base URL:** `http://<PC_LAN_IP>:8000/v1`
-   - **API Key:** `local-brain` *(any non-empty string)*
-   - **Model:** `voice-assistant-router`
+1. In Home Assistant, go to **Settings -> Devices & Services -> + Add Integration**.
+2. Search for **Ollama** (built-in!).
+3. Enter **URL:** `http://<PC_LAN_IP>:8000` -> Submit!
+4. When prompted to pick a model / configure the Conversation Agent, select **`voice-assistant-router:latest`**.
+   - Even though Home Assistant thinks it's talking to one Ollama model, our router transparently handles persistent switching (*"Switch to big Qwen"*, *"Switch to Gemini"*), one-shot queries (*"Ask ChatGPT..."*), `"Quinn" -> "Qwen"` homophones, and shared conversation history across local & frontier models!
+
+*(If you also want **Shopping List** support, go to **Settings -> Devices & Services -> + Add Integration -> Shopping List** — it's built into Home Assistant too!)*
 
 ---
 

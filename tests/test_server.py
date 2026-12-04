@@ -114,6 +114,45 @@ def test_openai_compatible_v1_endpoints():
     assert "data: [DONE]" in raw_sse
 
 
+def test_ollama_compatible_endpoints_for_home_assistant():
+    app, _calls = _build_test_app()
+    client = TestClient(app)
+
+    assert client.get("/api/version").status_code == 200
+    tags = client.get("/api/tags").json()
+    assert tags["models"][0]["name"] == "voice-assistant-router:latest"
+    show = client.post("/api/show", json={"name": "voice-assistant-router:latest"}).json()
+    assert "completion" in show["capabilities"]
+
+    # Non-streaming /api/chat
+    res = client.post(
+        "/api/chat",
+        json={
+            "model": "voice-assistant-router:latest",
+            "messages": [{"role": "user", "content": "Ask ChatGPT hello"}],
+            "stream": False,
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["done"] is True
+    assert "gpt-4o-mini" in res.json()["message"]["content"]
+
+    # Streaming NDJSON /api/chat
+    with client.stream(
+        "POST",
+        "/api/chat",
+        json={
+            "model": "voice-assistant-router:latest",
+            "messages": [{"role": "user", "content": "Switch to ChatGPT"}],
+            "stream": True,
+        },
+    ) as stream_res:
+        assert stream_res.status_code == 200
+        raw_ndjson = "".join(stream_res.iter_text())
+    assert "Switched to ChatGPT" in raw_ndjson
+    assert '"done": true' in raw_ndjson
+
+
 def test_config_hot_reload_endpoint_and_voice_command(tmp_path):
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(

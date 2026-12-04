@@ -9,6 +9,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,12 @@ class OpenAIChatCompletionRequest(BaseModel):
     stream: bool = False
     temperature: float | None = None
     max_tokens: int | None = None
+
+
+class OllamaChatRequest(BaseModel):
+    model: str = "voice-assistant-router:latest"
+    messages: list[OpenAIMessage] = Field(default_factory=list)
+    stream: bool = True
 
 
 def _extract_last_user_text(messages: list[OpenAIMessage]) -> str:
@@ -283,6 +290,103 @@ def create_app(
                 }
             ],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+
+    # --- Ollama-compatible API for Home Assistant's built-in Ollama integration (zero HACS!) ---
+
+    @app.get("/api/version")
+    async def ollama_version() -> dict[str, str]:
+        return {"version": "0.12.0"}
+
+    @app.get("/api/tags")
+    async def ollama_tags() -> dict[str, Any]:
+        now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        return {
+            "models": [
+                {
+                    "name": "voice-assistant-router:latest",
+                    "model": "voice-assistant-router:latest",
+                    "modified_at": now_iso,
+                    "size": 1_000_000,
+                    "digest": "0" * 64,
+                    "details": {
+                        "parent_model": "",
+                        "format": "gguf",
+                        "family": "qwen",
+                        "families": ["qwen"],
+                        "parameter_size": "router",
+                        "quantization_level": "Q4_K_M",
+                    },
+                }
+            ]
+        }
+
+    @app.post("/api/show")
+    async def ollama_show() -> dict[str, Any]:
+        return {
+            "modelfile": "",
+            "parameters": "",
+            "template": "",
+            "details": {
+                "parent_model": "",
+                "format": "gguf",
+                "family": "qwen",
+                "families": ["qwen"],
+                "parameter_size": "router",
+                "quantization_level": "Q4_K_M",
+            },
+            "model_info": {
+                "general.architecture": "qwen",
+                "qwen.context_length": 32768,
+            },
+            "capabilities": ["completion"],
+        }
+
+    @app.post("/api/chat")
+    async def ollama_chat(req: OllamaChatRequest) -> Any:
+        user_text = _extract_last_user_text(req.messages)
+        model_name = req.model or "voice-assistant-router:latest"
+
+        if req.stream:
+
+            async def _ndjson_stream():
+                async for event in router_inst.stream_response(user_text):
+                    if event.type == "delta" and event.text:
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": model_name,
+                                    "created_at": datetime.now(UTC)
+                                    .isoformat()
+                                    .replace("+00:00", "Z"),
+                                    "message": {"role": "assistant", "content": event.text},
+                                    "done": False,
+                                }
+                            )
+                            + "\n"
+                        )
+                yield (
+                    json.dumps(
+                        {
+                            "model": model_name,
+                            "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                            "done_reason": "stop",
+                        }
+                    )
+                    + "\n"
+                )
+
+            return StreamingResponse(_ndjson_stream(), media_type="application/x-ndjson")
+
+        _route, reply = await router_inst.complete_text(user_text)
+        return {
+            "model": model_name,
+            "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "message": {"role": "assistant", "content": reply},
+            "done": True,
+            "done_reason": "stop",
         }
 
     @app.websocket("/ws/satellite/{satellite_id}")
