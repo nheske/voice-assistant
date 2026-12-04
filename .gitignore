@@ -9,6 +9,7 @@ build/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+/inputs
 
 # Environment & secrets
 .env
@@ -17,11 +18,9 @@ build/
 # Downloaded local models & personal voice clone samples
 models/
 voices/
-inputs/
 *.onnx
 *.bin
 *.pt
-*.mp3
 
 # Audio captures / debug recordings
 outputs/
