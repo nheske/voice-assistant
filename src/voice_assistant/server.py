@@ -6,18 +6,21 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from voice_assistant.config import AppConfig, load_config
 from voice_assistant.router import ModelRouter, RouteInfo
 from voice_assistant.stt import STTEngine, create_stt_engine
 from voice_assistant.tts import TTSEngine, create_tts_engine
+from voice_assistant.wyoming_server import create_wyoming_server
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +35,35 @@ class ActiveModelRequest(BaseModel):
     model_id: str
 
 
+class OpenAIMessage(BaseModel):
+    role: str
+    content: Any = ""
+
+
+class OpenAIChatCompletionRequest(BaseModel):
+    model: str = "voice-assistant-router"
+    messages: list[OpenAIMessage] = Field(default_factory=list)
+    stream: bool = False
+    temperature: float | None = None
+    max_tokens: int | None = None
+
+
+def _extract_last_user_text(messages: list[OpenAIMessage]) -> str:
+    for msg in reversed(messages):
+        if msg.role != "user":
+            continue
+        if isinstance(msg.content, str):
+            return msg.content.strip()
+        if isinstance(msg.content, list):
+            parts = [
+                str(part.get("text", ""))
+                for part in msg.content
+                if isinstance(part, dict) and part.get("type") == "text"
+            ]
+            return " ".join(p.strip() for p in parts if p.strip()).strip()
+    return ""
+
+
 def create_app(
     config: AppConfig,
     *,
@@ -40,6 +72,7 @@ def create_app(
     stt: STTEngine | None = None,
     tts: TTSEngine | None = None,
     preload: bool = False,
+    enable_wyoming: bool = False,
 ) -> FastAPI:
     """Construct the FastAPI voice server application."""
     reload_loader = (lambda: load_config(config_path)) if config_path is not None else None
@@ -61,7 +94,27 @@ def create_app(
                 await tts_inst.warmup()
             except Exception as exc:
                 logger.warning("TTS preload skipped: %s", exc)
-        yield
+
+        wyoming_srv = None
+        if enable_wyoming and config.wyoming.enabled:
+            try:
+                wyoming_srv, handler_factory = create_wyoming_server(config, stt_inst, tts_inst)
+                await wyoming_srv.start(handler_factory)
+                logger.info(
+                    "Wyoming STT+TTS server listening on %s:%d (for Home Assistant)",
+                    config.wyoming.host,
+                    config.wyoming.port,
+                )
+            except Exception as exc:
+                logger.warning("Wyoming server failed to start: %s", exc)
+                wyoming_srv = None
+
+        try:
+            yield
+        finally:
+            if wyoming_srv is not None:
+                await wyoming_srv.stop()
+                logger.info("Wyoming server stopped.")
 
     app = FastAPI(title="Voice Assistant Brain", version="0.1.0", lifespan=lifespan)
     app.state.config = config
@@ -125,6 +178,111 @@ def create_app(
             "status": "reloaded",
             "active_model": router_inst.active_model_id,
             "models": router_inst.list_models_info(),
+        }
+
+    # --- OpenAI-compatible API for Home Assistant & external clients ---
+
+    @app.get("/v1/models")
+    async def openai_list_models() -> dict[str, Any]:
+        now = int(time.time())
+        entries = [
+            {
+                "id": "voice-assistant-router",
+                "object": "model",
+                "created": now,
+                "owned_by": "voice-assistant",
+            }
+        ]
+        for model_id in router_inst.config.models:
+            entries.append(
+                {
+                    "id": model_id,
+                    "object": "model",
+                    "created": now,
+                    "owned_by": router_inst.config.models[model_id].provider,
+                }
+            )
+        return {"object": "list", "data": entries}
+
+    @app.post("/v1/chat/completions")
+    async def openai_chat_completions(req: OpenAIChatCompletionRequest) -> Any:
+        user_text = _extract_last_user_text(req.messages)
+        completion_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        created = int(time.time())
+
+        if req.stream:
+
+            async def _sse_stream():
+                model_label = req.model
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_label,
+                            "choices": [
+                                {"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}
+                            ],
+                        }
+                    )
+                    + "\n\n"
+                )
+                async for event in router_inst.stream_response(user_text):
+                    if event.type == "route" and event.route is not None:
+                        model_label = event.route.model_id
+                    elif event.type == "delta" and event.text:
+                        yield (
+                            "data: "
+                            + json.dumps(
+                                {
+                                    "id": completion_id,
+                                    "object": "chat.completion.chunk",
+                                    "created": created,
+                                    "model": model_label,
+                                    "choices": [
+                                        {
+                                            "index": 0,
+                                            "delta": {"content": event.text},
+                                            "finish_reason": None,
+                                        }
+                                    ],
+                                }
+                            )
+                            + "\n\n"
+                        )
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_label,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        }
+                    )
+                    + "\n\n"
+                )
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(_sse_stream(), media_type="text/event-stream")
+
+        route, reply = await router_inst.complete_text(user_text)
+        return {
+            "id": completion_id,
+            "object": "chat.completion",
+            "created": created,
+            "model": route.model_id,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": reply},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         }
 
     @app.websocket("/ws/satellite/{satellite_id}")

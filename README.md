@@ -179,6 +179,12 @@ Used by the PC client and future Wi-Fi satellites (Raspberry Pi / ESP32 bridge):
 
 ---
 
+## Home Assistant & Third Reality Satellite Integration
+
+The server automatically runs a **Wyoming STT + TTS server on port `10300`** and **OpenAI-compatible `/v1/chat/completions` on port `8000`** alongside the WebSocket server. See [docs/home-assistant.md](docs/home-assistant.md) for the step-by-step setup guide and canned custom sentences.
+
+---
+
 ## Running Tests & Linter
 
 ```powershell

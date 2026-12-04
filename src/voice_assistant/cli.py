@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(cfg_path)
         host = args.host or cfg.server.host
         port = args.port or cfg.server.port
-        app = create_app(cfg, config_path=cfg_path, preload=args.preload)
+        app = create_app(cfg, config_path=cfg_path, preload=args.preload, enable_wyoming=True)
         uvicorn.run(app, host=host, port=port, log_level=args.log_level.lower())
         return 0
 

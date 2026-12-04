@@ -16,6 +16,12 @@ class ServerConfig(BaseModel):
     port: int = 8000
 
 
+class WyomingConfig(BaseModel):
+    enabled: bool = True
+    host: str = "0.0.0.0"
+    port: int = 10300
+
+
 class STTConfig(BaseModel):
     engine: str = "faster-whisper"  # "faster-whisper" | "none"
     model_size: str = "distil-small.en"
@@ -86,6 +92,7 @@ class ModelConfig(BaseModel):
 
 class AppConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
+    wyoming: WyomingConfig = Field(default_factory=WyomingConfig)
     stt: STTConfig = Field(default_factory=STTConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
     conversation: ConversationConfig = Field(default_factory=ConversationConfig)

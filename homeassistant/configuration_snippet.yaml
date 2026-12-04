@@ -1,0 +1,40 @@
+# Optional: paste into /config/configuration.yaml in Home Assistant if you want HA itself
+# to intercept canned phrases ("Switch to smart", "Switch to Gemini", "Clear history")
+# locally via custom_sentences before ever hitting an LLM.
+# Replace 192.168.1.XXX with your Windows PC's LAN IP address!
+
+rest_command:
+  va_switch_model:
+    url: "http://192.168.1.XXX:8000/models/active"
+    method: POST
+    content_type: "application/json"
+    payload: '{"model_id": "{{ model_id }}"}'
+
+  va_clear_history:
+    url: "http://192.168.1.XXX:8000/chat/reset"
+    method: POST
+
+  va_reload_config:
+    url: "http://192.168.1.XXX:8000/config/reload"
+    method: POST
+
+intent_script:
+  VoiceAssistantSwitchModel:
+    speech:
+      text: "Switched active AI model to {{ ai_model }}."
+    action:
+      - service: rest_command.va_switch_model
+        data:
+          model_id: "{{ ai_model }}"
+
+  VoiceAssistantClearHistory:
+    speech:
+      text: "Conversation history cleared."
+    action:
+      - service: rest_command.va_clear_history
+
+  VoiceAssistantReloadConfig:
+    speech:
+      text: "Voice assistant configuration reloaded."
+    action:
+      - service: rest_command.va_reload_config

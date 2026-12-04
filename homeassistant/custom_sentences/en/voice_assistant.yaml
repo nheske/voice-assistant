@@ -1,0 +1,33 @@
+# Copy this file to: /config/custom_sentences/en/voice_assistant.yaml in Home Assistant
+# Works alongside homeassistant/configuration_snippet.yaml to handle canned model-switching
+# phrases deterministically inside Home Assistant (including Speech-to-Phrase if desired).
+
+language: "en"
+intents:
+  VoiceAssistantSwitchModel:
+    data:
+      - sentences:
+          - "(switch|change|set) [model] to {ai_model}"
+          - "use {ai_model} [model|mode]"
+  VoiceAssistantClearHistory:
+    data:
+      - sentences:
+          - "(clear|reset) [the] (history|conversation|chat|memory)"
+          - "(new|fresh) (conversation|chat)"
+          - "start over"
+  VoiceAssistantReloadConfig:
+    data:
+      - sentences:
+          - "reload [the] (config|configuration|models|settings)"
+
+lists:
+  ai_model:
+    values:
+      - in: "(local|fast|qwen|quinn|quin|gwen|qwen fast|quinn fast|4b|qwen 4b)"
+        out: "qwen-fast"
+      - in: "(smart|qwen smart|quinn smart|quin smart|gwen smart|big qwen|big quinn|9b|qwen 9b)"
+        out: "qwen-smart"
+      - in: "(chatgpt|chat gpt|gpt|openai|open ai)"
+        out: "chatgpt"
+      - in: "(gemini|google|google gemini)"
+        out: "gemini"

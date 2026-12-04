@@ -3040,6 +3040,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "websockets" },
+    { name = "wyoming" },
 ]
 
 [package.optional-dependencies]
@@ -3125,6 +3126,7 @@ requires-dist = [
     { name = "torchaudio", marker = "(platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'tts-qwen3') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'tts-qwen3')", specifier = ">=2.5.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
     { name = "websockets", specifier = ">=13.0" },
+    { name = "wyoming", specifier = ">=1.6.0" },
 ]
 provides-extras = ["stt", "tts-qwen3", "tts-kokoro", "tts-piper", "audio", "all", "all-cloning", "dev"]
 
@@ -3236,4 +3238,13 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/29/3a/a05bc57eadcd7e8e072d917888128e6d22e1203984afb21a8da3198982fe/websockets-17.4-pp312-pypy312_pp80-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:868744c68e9342768888c7326604da2228c19bb6946aa46b5f9e1ac32ea8d40b", size = 218356, upload-time = "2026-10-30T15:10:31.432Z" },
     { url = "https://files.pythonhosted.org/packages/b2/49/eed86bfb8863093a82cbaa52c9159be1ce2374d5ace6fe1f8e8031567e7d/websockets-17.4-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:829bcaa90be8737c132d9515d6a466e8528e3b3d050d3f3466f36ea94d3beb48", size = 306838, upload-time = "2026-10-30T15:10:32.954Z" },
     { url = "https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade78d98fbae77790f9bf6bc729e6ab29aef9d68e4156/websockets-17.4-py3-none-any.whl", hash = "sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9", size = 212900, upload-time = "2026-10-30T15:10:34.482Z" },
+]
+
+[[package]]
+name = "wyoming"
+version = "1.12.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c0/27/5956042ad571708d138d232916d9e060e8c19fdc877e9bb11bcca084922d/wyoming-1.12.0.tar.gz", hash = "sha256:1b2a271bb1c487ec8daff9149be47c70bece010941b5c30eb558152460632a81", size = 53096, upload-time = "2026-11-30T21:29:33.014Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/6e/459840cd6431be0c49f9e45fa1304c4d695a8d326f4e5fae220e61109b3d/wyoming-1.12.0-py3-none-any.whl", hash = "sha256:9100819d7914f6f0776508b701f378622fd321db1289cbc7e04c7570000e8f04", size = 47317, upload-time = "2026-11-30T21:29:31.91Z" },
 ]

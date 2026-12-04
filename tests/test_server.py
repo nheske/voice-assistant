@@ -74,6 +74,46 @@ def test_http_endpoints():
     assert res.json()["status"] == "cleared"
 
 
+def test_openai_compatible_v1_endpoints():
+    app, _calls = _build_test_app()
+    client = TestClient(app)
+
+    models_res = client.get("/v1/models")
+    assert models_res.status_code == 200
+    ids = {item["id"] for item in models_res.json()["data"]}
+    assert "voice-assistant-router" in ids
+    assert "qwen-fast" in ids
+
+    # Non-streaming completion
+    res = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "voice-assistant-router",
+            "messages": [{"role": "user", "content": "Ask ChatGPT hello"}],
+            "stream": False,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["model"] == "chatgpt"
+    assert "gpt-4o-mini" in body["choices"][0]["message"]["content"]
+
+    # Streaming SSE completion
+    with client.stream(
+        "POST",
+        "/v1/chat/completions",
+        json={
+            "model": "voice-assistant-router",
+            "messages": [{"role": "user", "content": "Switch to ChatGPT"}],
+            "stream": True,
+        },
+    ) as stream_res:
+        assert stream_res.status_code == 200
+        raw_sse = "".join(stream_res.iter_text())
+    assert "Switched to ChatGPT" in raw_sse
+    assert "data: [DONE]" in raw_sse
+
+
 def test_config_hot_reload_endpoint_and_voice_command(tmp_path):
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(

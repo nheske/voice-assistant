@@ -4,6 +4,12 @@ server:
   host: "0.0.0.0"
   port: 8000
 
+wyoming:
+  # Exposes GPU faster-whisper (STT) + cloned Qwen3-TTS (TTS) natively to Home Assistant
+  enabled: true
+  host: "0.0.0.0"
+  port: 10300
+
 stt:
   # Engines: "faster-whisper" or "none" (for text-only development)
   engine: "faster-whisper"
