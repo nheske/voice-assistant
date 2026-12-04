@@ -55,9 +55,25 @@ _RELOAD_PATTERNS = [
 ]
 
 
+# Common Whisper STT homophones mapped to canonical model words during alias matching
+_STT_HOMOPHONES: dict[str, list[str]] = {
+    "qwen": ["quinn", "quin", "gwen", "kwen", "quen", "queen", "qwin"],
+    "gemini": ["geminy", "jemini"],
+    "chatgpt": ["chat gpt"],
+}
+
+
 def _normalize_phrase(text: str) -> str:
     cleaned = re.sub(r"[^\w\s-]", " ", text.lower())
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _word_regex(word: str) -> str:
+    variants = _STT_HOMOPHONES.get(word)
+    if not variants:
+        return re.escape(word)
+    alts = [re.escape(word), *(re.escape(v) for v in variants)]
+    return "(?:" + "|".join(alts) + ")"
 
 
 def _build_alias_table(models: dict[str, ModelConfig]) -> list[tuple[str, str]]:
@@ -79,8 +95,8 @@ def _match_alias_prefix(
     """If `text` starts with a known model alias, return (model_id, remainder)."""
     stripped = text.lstrip()
     for alias, model_id in alias_table:
-        # Build regex matching the normalized alias words with flexible punctuation/spaces
-        words = [re.escape(w) for w in alias.split()]
+        # Build regex matching the normalized alias words (plus STT homophones)
+        words = [_word_regex(w) for w in alias.split()]
         pattern = re.compile(
             r"^" + r"[\s\-]+".join(words) + r"(?=$|[\s,.:;!?])",
             re.IGNORECASE,

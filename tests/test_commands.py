@@ -49,6 +49,24 @@ def test_persistent_switch_prefers_longest_alias():
     assert cmd.text == ""
 
 
+def test_stt_homophones_for_qwen():
+    models = _sample_models()
+    for spoken in [
+        "Switch to Quinn Smart.",
+        "Switch to Quin smart",
+        "Use Gwen Smart",
+        "Change model to big Quinn",
+    ]:
+        cmd = parse_command(spoken, models)
+        assert cmd.kind == "switch", spoken
+        assert cmd.target_model_id == "qwen-smart", spoken
+
+    one_shot = parse_command("Ask Quinn Smart what is the speed of light?", models)
+    assert one_shot.kind == "one_shot"
+    assert one_shot.target_model_id == "qwen-smart"
+    assert one_shot.text == "what is the speed of light?"
+
+
 def test_persistent_switch_with_followup_prompt():
     models = _sample_models()
     cmd = parse_command("Switch to Chat GPT and explain how induction stoves work.", models)

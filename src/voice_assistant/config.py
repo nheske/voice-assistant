@@ -23,6 +23,9 @@ class STTConfig(BaseModel):
     compute_type: str = "auto"  # "auto" | "float16" | "int8" | "int8_float16"
     language: str | None = "en"
     vad_filter: bool = True
+    initial_prompt: str | None = (
+        "Qwen, Qwen fast, Qwen smart, big Qwen, ChatGPT, Gemini, Ollama, local model."
+    )
 
 
 class TTSConfig(BaseModel):

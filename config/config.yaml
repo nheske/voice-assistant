@@ -15,6 +15,8 @@ stt:
   compute_type: "auto"   # "auto" (float16 on CUDA, int8 on CPU), "float16", "int8"
   language: "en"
   vad_filter: true
+  # Bias Whisper toward model & command vocabulary so "Qwen" isn't heard as "Quinn"
+  initial_prompt: "Qwen, Qwen fast, Qwen smart, big Qwen, ChatGPT, Gemini, Ollama, local model."
 
 tts:
   # Engines: "qwen3" (zero-shot voice cloning), "kokoro" (lightweight CPU preset), "piper", or "none"
@@ -74,10 +76,12 @@ models:
     model: "qwen3.5:4b"
     aliases:
       - "local"
+      - "fast"
       - "qwen"
       - "qwen fast"
       - "qwen 3.5"
       - "qwen 4b"
+      - "4b"
       - "fast local"
       - "local fast"
     temperature: 0.6
@@ -96,6 +100,7 @@ models:
       - "local smart"
       - "big qwen"
       - "qwen 9b"
+      - "9b"
       - "qwen 3.5 9b"
       - "smart"
     temperature: 0.6
