@@ -72,10 +72,10 @@ async def test_wyoming_describe_stt_tts_and_streaming():
                     break
             assert saw_start and len(audio_bytes) > 0
 
-            # 4. Streaming TTS: SynthesizeStart -> SynthesizeChunk(s) -> SynthesizeStop
+            # 4. Streaming TTS: Home Assistant sends a compatibility Synthesize before Stop
             await client.write_event(SynthesizeStart().event())
-            await client.write_event(SynthesizeChunk(text="Hello from Home Assistant! ").event())
-            await client.write_event(SynthesizeChunk(text="Streaming works.").event())
+            await client.write_event(SynthesizeChunk(text="The capital of Peru is Lima.").event())
+            await client.write_event(Synthesize(text="The capital of Peru is Lima.").event())
             await client.write_event(SynthesizeStop().event())
 
             stream_audio = bytearray()
@@ -88,6 +88,7 @@ async def test_wyoming_describe_stt_tts_and_streaming():
                 elif SynthesizeStopped.is_type(evt.type):
                     saw_stopped = True
                     break
-            assert saw_stopped and len(stream_audio) > 0
+            # MockTTS returns 128 bytes per sentence; ensure compatibility Synthesize did NOT repeat
+            assert saw_stopped and len(stream_audio) == 128
     finally:
         await server.stop()

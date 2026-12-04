@@ -110,6 +110,7 @@ class VoiceAssistantWyomingHandler(AsyncEventHandler):
         self._audio_rate = 16000
 
         # Streaming TTS turn state
+        self._is_streaming = False
         self._stream_buf: SentenceBuffer | None = None
         self._stream_audio_started = False
 
@@ -171,6 +172,11 @@ class VoiceAssistantWyomingHandler(AsyncEventHandler):
 
         # --- Text-to-Speech (Non-streaming single request) ---
         if Synthesize.is_type(event.type):
+            if self._is_streaming:
+                # Home Assistant sends a compatibility Synthesize event during streaming:
+                # [synthesize-start] -> [synthesize-chunk]+ -> [synthesize]? -> [synthesize-stop]
+                logger.debug("Ignoring compatibility Synthesize event during streaming TTS.")
+                return True
             synth = Synthesize.from_event(event)
             logger.info("Wyoming TTS request (%d chars)", len(synth.text))
             self._stream_audio_started = False
@@ -184,8 +190,10 @@ class VoiceAssistantWyomingHandler(AsyncEventHandler):
 
         # --- Text-to-Speech (Incremental LLM token streaming) ---
         if SynthesizeStart.is_type(event.type):
+            self._is_streaming = True
             self._stream_buf = SentenceBuffer()
             self._stream_audio_started = False
+            logger.info("Wyoming streaming TTS started")
             return True
 
         if SynthesizeChunk.is_type(event.type):
@@ -204,6 +212,8 @@ class VoiceAssistantWyomingHandler(AsyncEventHandler):
             if self._stream_audio_started:
                 await self.write_event(AudioStop().event())
             await self.write_event(SynthesizeStopped().event())
+            self._is_streaming = False
+            logger.info("Wyoming streaming TTS finished")
             return True
 
         return True
