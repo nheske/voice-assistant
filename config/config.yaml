@@ -129,7 +129,7 @@ models:
   gemini:
     label: "Gemini"
     provider: "gemini"
-    model: "gemini-2.5-flash"
+    model: "gemini-flash-latest"
     aliases:
       - "gemini"
       - "google"
