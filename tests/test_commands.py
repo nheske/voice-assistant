@@ -66,6 +66,11 @@ def test_stt_homophones_for_qwen():
     assert one_shot.target_model_id == "qwen-smart"
     assert one_shot.text == "what is the speed of light?"
 
+    garbled = parse_command("Switz-2-Gemini", models)
+    assert garbled.kind == "switch"
+    assert garbled.target_model_id == "gemini"
+    assert garbled.text == ""
+
 
 def test_persistent_switch_with_followup_prompt():
     models = _sample_models()

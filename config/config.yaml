@@ -21,8 +21,8 @@ stt:
   compute_type: "auto"   # "auto" (float16 on CUDA, int8 on CPU), "float16", "int8"
   language: "en"
   vad_filter: true
-  # Bias Whisper toward model & command vocabulary so "Qwen" isn't heard as "Quinn"
-  initial_prompt: "Qwen, Qwen fast, Qwen smart, big Qwen, ChatGPT, Gemini, Ollama, local model."
+  # Bias Whisper toward command & model vocabulary so "Switch to Qwen/Gemini" transcribes cleanly
+  initial_prompt: "Switch to Gemini. Switch to ChatGPT. Switch to Qwen smart. Switch to local. Ask Gemini. Ask ChatGPT. Add to shopping list."
 
 tts:
   # Engines: "qwen3" (zero-shot voice cloning), "kokoro" (lightweight CPU preset), "piper", or "none"
@@ -129,9 +129,20 @@ models:
   gemini:
     label: "Gemini"
     provider: "gemini"
-    model: "gemini-flash-latest"
+    model: "gemini-flash-lite-latest"
     aliases:
       - "gemini"
+      - "gemini fast"
       - "google"
       - "google gemini"
+    temperature: 0.7
+
+  gemini-pro:
+    label: "Gemini Pro"
+    provider: "gemini"
+    model: "gemini-flash-latest"
+    aliases:
+      - "gemini pro"
+      - "big gemini"
+      - "smart gemini"
     temperature: 0.7

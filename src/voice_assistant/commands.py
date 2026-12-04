@@ -155,9 +155,10 @@ def parse_command(raw_text: str, models: dict[str, ModelConfig]) -> ParsedComman
     alias_table = _build_alias_table(models)
 
     # 1. Explicit persistent switch commands:
-    #    "switch to Gemini", "change model to ChatGPT and ...", "set model to local"
+    #    "switch to Gemini", "change model to ChatGPT and ...", "Switz-2-Gemini"
     switch_prefix = re.match(
-        r"^(?:(?:can|could)\s+you\s+)?(?:switch|change|set)(?:\s+(?:the\s+)?model)?\s+to\s+",
+        r"^(?:(?:can|could)\s+you\s+)?(?:switch|switz|swish|change|set)"
+        r"(?:[\s\-]+(?:the[\s\-]+)?model)?[\s\-]+(?:to|2|two)[\s\-]+",
         cleaned,
         re.IGNORECASE,
     )
