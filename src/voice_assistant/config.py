@@ -49,10 +49,10 @@ class TTSConfig(BaseModel):
     qwen3_use_cuda_graphs: bool = True
     qwen3_chunk_size: int = 8  # Codec steps per streamed chunk (~8/12s = 0.67s)
     qwen3_max_seq_len: int = 1024
-    qwen3_temperature: float = 0.55  # Lower = more consistent speaker timbre across sentences
-    qwen3_top_p: float = 0.85
-    qwen3_top_k: int = 30
-    qwen3_non_streaming_mode: bool = False  # Upstream voice-cloning default for stable ICL
+    qwen3_temperature: float = 0.65  # Lower = more consistent speaker timbre across sentences
+    qwen3_top_p: float = 0.9
+    qwen3_top_k: int = 50
+    qwen3_non_streaming_mode: bool = True  # Required for clean faster-qwen3-tts CUDA-graph output
     # Kokoro settings (lightweight CPU/ONNX preset-voice fallback)
     kokoro_model_path: str = "models/kokoro/kokoro-v1.0.onnx"
     kokoro_voices_path: str = "models/kokoro/voices-v1.0.bin"
