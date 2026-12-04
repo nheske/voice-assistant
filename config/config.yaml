@@ -13,14 +13,13 @@ wyoming:
 stt:
   # Engines: "faster-whisper" or "none" (for text-only development)
   engine: "faster-whisper"
-  # Good defaults:
-  # - 8 GB VRAM (RTX 4070 Laptop): "distil-small.en" or "small.en"
-  # - 24 GB VRAM (RTX 3090): "distil-medium.en" or "large-v3-turbo"
-  model_size: "distil-small.en"
+  # Flagship fast multilingual Whisper (~0.9 GB VRAM in int8 on RTX 4070, great on proper nouns)
+  model_size: "large-v3-turbo"
   device: "auto"         # "auto", "cuda", or "cpu"
-  compute_type: "auto"   # "auto" (float16 on CUDA, int8 on CPU), "float16", "int8"
+  compute_type: "int8"   # "int8" saves VRAM on 8 GB GPUs; "float16" on 24 GB GPUs
   language: "en"
   vad_filter: true
+  beam_size: 2
   # Bias Whisper toward command & model vocabulary so "Switch to Qwen/Gemini" transcribes cleanly
   initial_prompt: "Switch to Gemini. Switch to ChatGPT. Switch to Qwen smart. Switch to local. Ask Gemini. Ask ChatGPT. Add to shopping list."
 

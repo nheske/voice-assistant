@@ -108,7 +108,7 @@ class FasterWhisperSTT(STTEngine):
             audio,
             language=self.config.language,
             vad_filter=self.config.vad_filter,
-            beam_size=1,
+            beam_size=self.config.beam_size,
             initial_prompt=self.config.initial_prompt or None,
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
