@@ -185,6 +185,20 @@ class ModelRouter:
             yield RouterEvent(type="done", route=route, full_text=msg)
             return
 
+        if cmd.kind == "stop":
+            msg = "Okay."
+            route = RouteInfo(
+                command="stop",
+                model_id=self.active_model_id,
+                model_label=self.active_model.label,
+                active_model_id=self.active_model_id,
+            )
+            yield RouterEvent(type="route", route=route)
+            yield RouterEvent(type="delta", text=msg)
+            yield RouterEvent(type="sentence", text=msg)
+            yield RouterEvent(type="done", route=route, full_text=msg)
+            return
+
         if cmd.kind == "reload":
             if self._reload_loader is None:
                 msg = "Live config reload is not configured on this server."
